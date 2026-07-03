@@ -159,11 +159,19 @@
     <section class="view" data-view="history" hidden>
       <div class="view-header">
         <h2 id="history-title">History</h2>
-        <div class="nav-controls">
-          <button id="history-add" class="primary" title="Log a meal you ate">+ Add meal</button>
-          <button id="history-prev" title="Previous month">‹</button>
-          <button id="history-today">Today</button>
-          <button id="history-next" title="Next month">›</button>
+        <div class="plan-controls">
+          <div class="day-selector" id="history-view-selector">
+            <button data-view="3">3d</button>
+            <button data-view="5">5d</button>
+            <button data-view="7">7d</button>
+            <button data-view="month">Month</button>
+          </div>
+          <div class="nav-controls">
+            <button id="history-add" class="primary" title="Log a meal you ate">+ Add meal</button>
+            <button id="history-prev" title="Previous">‹</button>
+            <button id="history-today">Today</button>
+            <button id="history-next" title="Next">›</button>
+          </div>
         </div>
       </div>
 
@@ -174,7 +182,7 @@
         </div>
       </details>
 
-      <p class="muted">Everything we've eaten, by month. <strong>Tap a meal</strong> to react — 👍 liked it / 😣 sat poorly — or delete it. Reactions teach the suggestion model.</p>
+      <p class="muted">Everything we've eaten. <strong>Tap a meal</strong> to react — 👍 liked it / 😣 sat poorly — or delete it. Reactions teach the suggestion model.</p>
       <div id="history-calendar" class="history-calendar"></div>
     </section>
 

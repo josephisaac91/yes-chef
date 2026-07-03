@@ -242,6 +242,29 @@ label input, label select, label textarea { margin-top: .25rem; color: var(--ink
 }
 .slot .ctrl:hover { color: var(--accent); }
 
+/* History zoomed day view (3/5/7d) — roomy entries with inline reactions */
+.hzoom-entry {
+  border-top: 1px dashed var(--line);
+  padding: .35rem 0; display: flex; flex-direction: column; gap: .15rem;
+  font-size: .85rem;
+}
+.hzoom-entry:first-of-type { border-top: none; }
+.hzoom-main { display: flex; align-items: center; gap: .35rem; }
+.hzoom-name { flex: 1; overflow-wrap: anywhere; line-height: 1.3; cursor: pointer; }
+.hzoom-name:hover { color: var(--accent); }
+.hzoom-meta {
+  color: var(--muted); font-size: .68rem;
+  text-transform: uppercase; letter-spacing: .04em; padding-left: .85rem;
+}
+.hzoom-actions { display: flex; gap: .25rem; padding-left: .85rem; }
+.hzoom-actions button {
+  padding: .1rem .45rem; font-size: .85rem; border-radius: .4rem; line-height: 1.4;
+}
+.hzoom-actions .hreact.active {
+  background: var(--accent-soft); border-color: var(--accent);
+}
+.hzoom-empty { font-size: .85rem; padding: .3rem 0; }
+
 /* History day entries */
 .hist-day .hist-entry {
   display: flex; align-items: center; gap: .3rem;

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.11.0] — 2026-07-02
+
+### Added — History zoom views (3d / 5d / 7d) with inline reactions
+
+- New view selector on the History tab: **3d / 5d / 7d / Month**. Day views
+  show roomy day cards (the plan-grid layout) with each eaten entry's slot and
+  eater, plus inline **👍 / 😣** toggle buttons — tap to set, tap again to
+  clear — and **⋯** for the full action dialog (delete). The fastest way to
+  rate the last few days' meals.
+- Prev/next step by the view size (month steps by month); switching views
+  snaps to today; the chosen view persists (localStorage).
+
+---
+
 ## [0.10.1] — 2026-07-02
 
 ### Fixed

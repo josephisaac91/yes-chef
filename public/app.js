@@ -524,7 +524,29 @@ async function createMealInline(name) {
 // ============================================================
 //                         HISTORY
 // ============================================================
+// View: 'month' (calendar) or a day-count (3/5/7) for the zoomed-in view with
+// inline reaction buttons. The anchor is the month (month view) or the LAST
+// day of the visible range (day views).
 let historyAnchor = new Date(); historyAnchor.setDate(1); historyAnchor.setHours(0,0,0,0);
+let historyView = localStorage.getItem('historyView') || 'month';
+if (!['3', '5', '7', 'month'].includes(historyView)) historyView = 'month';
+
+function updateHistoryViewUI() {
+  $$('#history-view-selector button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === historyView);
+  });
+}
+
+$$('#history-view-selector button').forEach(b => {
+  b.addEventListener('click', () => {
+    historyView = b.dataset.view;
+    localStorage.setItem('historyView', historyView);
+    // Snap to the present when switching views.
+    historyAnchor = new Date(); historyAnchor.setHours(0, 0, 0, 0);
+    if (historyView === 'month') historyAnchor.setDate(1);
+    renderHistory();
+  });
+});
 
 async function renderStats() {
   const body = $('#stats-body');
@@ -578,6 +600,8 @@ async function renderStats() {
 
 async function renderHistory() {
   renderStats();
+  updateHistoryViewUI();
+  if (historyView !== 'month') return renderHistoryDays(parseInt(historyView, 10));
   const year  = historyAnchor.getFullYear();
   const month = historyAnchor.getMonth();
   const firstOfMonth = new Date(year, month, 1);
@@ -602,6 +626,8 @@ async function renderHistory() {
   }
 
   const wrap = $('#history-calendar');
+  wrap.className = 'history-calendar';
+  delete wrap.dataset.days;
   wrap.innerHTML = '';
 
   for (let i = 0; i < 7; i++) {
@@ -638,6 +664,89 @@ async function renderHistory() {
   }
 }
 
+// Zoomed-in history: the last N days as roomy day cards, each entry with
+// inline 👍/😣 reaction toggles (tap again to clear) and ⋯ for the full dialog.
+async function renderHistoryDays(n) {
+  const end = new Date(historyAnchor);
+  const days = Array.from({ length: n }, (_, i) => {
+    const d = new Date(end); d.setDate(end.getDate() - (n - 1 - i));
+    return toISO(d);
+  });
+  const startD = new Date(days[0] + 'T00:00');
+  const endD = new Date(days[n - 1] + 'T00:00');
+  const opts = { month: 'short', day: 'numeric' };
+  $('#history-title').textContent =
+    `${startD.toLocaleDateString(undefined, opts)} – ${endD.toLocaleDateString(undefined, opts)}`;
+
+  const entries = await api(`/api/entries?status=eaten&from=${days[0]}&to=${days[n - 1]}`);
+  const byDay = new Map();
+  for (const e of entries) {
+    if (!byDay.has(e.on_date)) byDay.set(e.on_date, []);
+    byDay.get(e.on_date).push(e);
+  }
+
+  const wrap = $('#history-calendar');
+  wrap.className = 'plan-grid';                 // reuse the roomy day-card grid
+  wrap.dataset.days = String(n);
+  wrap.innerHTML = '';
+
+  for (const iso of days) {
+    const dh = document.createElement('div');
+    dh.className = 'dow-head';
+    dh.textContent = DOW_SHORT[new Date(iso + 'T00:00').getDay()];
+    wrap.appendChild(dh);
+  }
+
+  const today = todayISO();
+  for (const iso of days) {
+    const d = new Date(iso + 'T00:00');
+    const card = document.createElement('div');
+    card.className = 'day' + (iso === today ? ' today' : '');
+    card.innerHTML = `<div class="day-head"><span class="day-label">
+      <span class="day-num">${d.getDate()}</span>
+      <span class="day-mon">${d.toLocaleDateString(undefined, { month: 'short' })}</span></span></div>`;
+
+    const list = byDay.get(iso) || [];
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'hzoom-empty muted';
+      empty.textContent = '—';
+      card.appendChild(empty);
+    }
+    for (const e of list) {
+      const nm = e.meal?.name || '(deleted)';
+      const meta = [e.slot || null, e.eater || 'both'].filter(Boolean).join(' · ');
+      const row = document.createElement('div');
+      row.className = 'hzoom-entry';
+      row.innerHTML = `
+        <div class="hzoom-main">
+          <span class="slot-dot" data-slot="${e.slot || ''}"></span>
+          <span class="hzoom-name" title="More actions…">${escapeHtml(nm)}</span>
+        </div>
+        <div class="hzoom-meta">${escapeHtml(meta)}</div>
+        <div class="hzoom-actions">
+          <button type="button" class="hreact${e.reaction === 'liked' ? ' active' : ''}" data-r="liked" title="Liked it">👍</button>
+          <button type="button" class="hreact${e.reaction === 'sat_poorly' ? ' active' : ''}" data-r="sat_poorly" title="Sat poorly">😣</button>
+          <button type="button" class="hmore" title="More (delete…)">⋯</button>
+        </div>`;
+      row.querySelectorAll('.hreact').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          // Toggle: same reaction again clears it.
+          const next = e.reaction === btn.dataset.r ? null : btn.dataset.r;
+          try {
+            await api(`/api/entries/${e.id}`, { method: 'PATCH', body: { reaction: next } });
+            renderHistory();
+          } catch (err) { alert(err.message); }
+        });
+      });
+      row.querySelector('.hmore').addEventListener('click', () => openEntryActions(e));
+      row.querySelector('.hzoom-name').addEventListener('click', () => openEntryActions(e));
+      card.appendChild(row);
+    }
+    wrap.appendChild(card);
+  }
+}
+
 // Tap a history entry → react (👍 / 😣) or delete. The 😣 flag is the
 // sensitive-stomach signal the predictive scorer will learn from.
 function openEntryActions(entry) {
@@ -663,9 +772,18 @@ function openEntryActions(entry) {
   dlg.showModal();
 }
 
-$('#history-prev').addEventListener('click', () => { historyAnchor.setMonth(historyAnchor.getMonth() - 1); renderHistory(); });
-$('#history-next').addEventListener('click', () => { historyAnchor.setMonth(historyAnchor.getMonth() + 1); renderHistory(); });
-$('#history-today').addEventListener('click', () => { historyAnchor = new Date(); historyAnchor.setDate(1); historyAnchor.setHours(0,0,0,0); renderHistory(); });
+function historyStep(dir) {
+  if (historyView === 'month') historyAnchor.setMonth(historyAnchor.getMonth() + dir);
+  else historyAnchor.setDate(historyAnchor.getDate() + dir * parseInt(historyView, 10));
+  renderHistory();
+}
+$('#history-prev').addEventListener('click', () => historyStep(-1));
+$('#history-next').addEventListener('click', () => historyStep(1));
+$('#history-today').addEventListener('click', () => {
+  historyAnchor = new Date(); historyAnchor.setHours(0, 0, 0, 0);
+  if (historyView === 'month') historyAnchor.setDate(1);
+  renderHistory();
+});
 
 // Add an eaten meal directly from the History page.
 $('#history-add').addEventListener('click', () => {
