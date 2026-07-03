@@ -18,7 +18,7 @@ Repository: <https://github.com/josephisaacmd/yes-chef> · See [CHANGELOG.md](CH
 - **📜 Flexible history** — log anything you ate on a given day; any number of entries per day, with an *optional* slot label (great for piping in eating-out purchases from a budget feed via the agent API, plus manual home-cooked entries). Monthly calendar + stats panel (variety index, streak, top meals, breakdowns).
 - **🎨 ComfyUI image generation** — generate a dish image for any meal using your own self-hosted [ComfyUI](https://github.com/comfyanonymous/ComfyUI) server: **text-to-image** from the meal name, or **image-to-image** that transforms one of the meal's photos into a stylized version
 - **🤖 Agent API** — Bearer-token gated endpoints under `/api/v1/agent/*` for autonomous AI agents (reminders, recommendations, state snapshots, logging/planning meals, image generation)
-- **🔌 MCP server** — talk to your planner from Claude Desktop / Claude Code: *"log that I had a burrito for lunch"*, *"suggest next week's lunches"*. See [`mcp/`](mcp/)
+- **🔌 MCP server, two transports** — talk to your planner from Claude Desktop / Claude Code (local stdio) **or** claude.ai / Cowork via a custom-connector URL (`/mcp/<token>`, hosted by the app itself): *"log that I had a burrito for lunch"*, *"suggest next week's lunches"*. See [`mcp/`](mcp/)
 - **🏷️ Tags** — free-form metadata per meal; manage / rename / delete from the Meals tab
 - **📥 CSV import** — bulk-import a food log; idempotent
 - **🔒 Auth** — shared household password (with 5-strike / 24-hour lockout), optional Google OAuth

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.12.0] — 2026-07-02
+
+### Added — Remote MCP endpoint (claude.ai / Cowork custom connector)
+
+- The web app now hosts a **streamable-HTTP MCP endpoint at `/mcp/<agent-token>`**,
+  so URL-based MCP clients (claude.ai custom connectors, Claude Desktop Cowork)
+  can use yes-chef without a locally-installed stdio server. The token segment
+  of the URL is the credential — validated per-request against the existing
+  `agent_tokens` table, so revoking the token in Settings kills the connector
+  immediately. HTTPS only (the URL is the secret).
+- Tool definitions extracted to `mcp/tools.cjs`, **shared by both transports**
+  (stdio `mcp/server.js` and the new HTTP route `routes/mcp.js`) so they can't
+  drift. Stateless per-request servers; tool calls loop back through the agent
+  API with the caller's token — one auth/behaviour path for every client.
+- `get_recommendations` MCP tool gains `exclude_meal_ids` (parity with the
+  UI's decline-and-reroll).
+- New root deps: `@modelcontextprotocol/sdk`, `zod`.
+
+---
+
 ## [0.11.0] — 2026-07-02
 
 ### Added — History zoom views (3d / 5d / 7d) with inline reactions

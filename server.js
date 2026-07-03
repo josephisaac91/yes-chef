@@ -71,6 +71,12 @@ app.get('/style.css', (_req, res) => res.sendFile(path.join(__dirname, 'public',
 // so that token-only requests don't get bounced to /login.
 app.use('/api/v1/agent', agentAuth, agentRouter);
 
+// Remote MCP endpoint for URL-based clients (claude.ai custom connectors,
+// Cowork). The token in the path is the credential — validated against the
+// agent_tokens table on every request. Mounted before requireAuth.
+const { buildMcpRouter } = require('./routes/mcp');
+app.use('/mcp/:token', buildMcpRouter({ port: PORT }));
+
 // Everything below requires browser login.
 app.use(requireAuth);
 

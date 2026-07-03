@@ -26,7 +26,27 @@ the same endpoints as tools.
 | `push_note` | Push a reminder banner to the web UI |
 | `generate_meal_image` | Generate a dish image via ComfyUI (txt2img or img2img) |
 
-## Setup
+## Two ways to connect
+
+| Transport | Where it works | Setup |
+|---|---|---|
+| **Remote (streamable HTTP)** — hosted by the web app itself at `/mcp/<token>` | claude.ai custom connectors, Claude Desktop **Cowork**, anything URL-based | Just paste a URL — see below |
+| **Local (stdio)** — this folder's `server.js`, launched by your client | Claude Desktop (regular chats), Claude Code | `npm install` + client config — see below |
+
+Both expose the same tools (definitions are shared in `tools.cjs`).
+
+### Remote: claude.ai / Cowork custom connector
+
+1. Create a **dedicated token** in yes-chef (Settings → Agent API tokens), e.g. labelled `cowork-mcp` — dedicated so you can revoke it without breaking other integrations.
+2. In the client's connector dialog, add a custom connector with the URL:
+   ```
+   https://your-yes-chef-domain/mcp/<your-token>
+   ```
+   No OAuth setup — the token **in the URL is the credential**.
+
+Security notes: only use this over HTTPS (the URL is the secret); the endpoint validates the token against the database on every request, so **revoking the token in Settings disables the connector instantly**. Don't paste the URL anywhere you wouldn't paste a password.
+
+### Local: stdio setup
 
 1. **Create a token** in yes-chef: **Settings → Agent API tokens → + Create token**. Copy it (shown once).
 
