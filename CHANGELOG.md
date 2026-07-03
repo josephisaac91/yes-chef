@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.10.1] — 2026-07-02
+
+### Fixed
+
+- **"None of these" appeared to do nothing.** `.recommendations`' flex display
+  was overriding the `hidden` attribute, so the top-5 panel never visually
+  hid (the decline WAS recorded server-side). A global `[hidden]` rule now
+  always wins. Better: declining now **records the outcome and immediately
+  deals a fresh batch**, excluding everything already declined this round
+  (`?exclude=` on the recommendations endpoint), with a friendly message when
+  candidates run out.
+- History hint now says entries are tappable for 👍/😣 reactions.
+
+---
+
 ## [0.10.0] — 2026-07-02
 
 Phase 2 of the predictive-model roadmap: the scorer itself.

@@ -48,6 +48,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
+/* The hidden attribute must always win — author display rules (e.g. flex on
+   .recommendations) otherwise override the UA's [hidden] { display: none }. */
+[hidden] { display: none !important; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background: var(--bg);

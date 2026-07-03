@@ -151,9 +151,12 @@ async function rollNew() {
 }
 
 // Top-N recommendations using the scoring algorithm. Every batch shown here is
-// logged server-side (ground truth for the predictive model); picking a meal —
-// or declining all of them — records the outcome.
-async function showRecommendations() {
+// logged server-side (ground truth for the predictive model). Picking a meal
+// records the choice; "None of these" records the decline and immediately
+// deals a fresh batch, excluding everything already declined this round.
+const recDeclined = new Set();   // meal ids declined since "Show top 5" was pressed
+
+async function showRecommendations({ rerolled = false } = {}) {
   const params = pickQueryString();
   const avoid = parseInt($('#pick-avoid').value, 10);
   if (Number.isFinite(avoid) && avoid >= 0) params.set('avoid_days', String(avoid));
@@ -163,6 +166,7 @@ async function showRecommendations() {
   params.set('slot', $('#pick-slot').value);
   params.set('eater', $('#pick-eater').value);
   if ($('#pick-date').value) params.set('date', $('#pick-date').value);
+  if (recDeclined.size) params.set('exclude', Array.from(recDeclined).join(','));
   const wrap = $('#pick-recommendations');
   wrap.hidden = false;
   wrap.innerHTML = '<p class="muted">Thinking…</p>';
@@ -171,7 +175,9 @@ async function showRecommendations() {
     const batchId = data.batch_id;
     wrap.innerHTML = '';
     const h = document.createElement('h4');
-    h.textContent = `Top picks (variety ${data.variety.toFixed(2)})`;
+    h.textContent = rerolled
+      ? '✓ Recorded — different ideas:'
+      : `Top picks (variety ${data.variety.toFixed(2)})`;
     wrap.appendChild(h);
     for (const m of data.picks) {
       const row = document.createElement('div');
@@ -195,21 +201,24 @@ async function showRecommendations() {
       });
       wrap.appendChild(row);
     }
-    // Decline-all: the "she said no to everything" signal.
+    // Decline-all: record the "she said no to everything" signal, then reroll.
     const noneRow = document.createElement('div');
     noneRow.className = 'rec-none';
-    noneRow.innerHTML = `<button type="button">✗ None of these</button>`;
+    noneRow.innerHTML = `<button type="button">✗ None of these — show different ones</button>`;
     noneRow.querySelector('button').addEventListener('click', () => {
       if (batchId) {
         api(`/api/v1/agent/suggestions/${batchId}/outcome`, {
           method: 'POST', body: { none: true },
         }).catch(() => {});
       }
-      wrap.hidden = true;
+      for (const m of data.picks) recDeclined.add(m.id);
+      showRecommendations({ rerolled: true });
     });
     wrap.appendChild(noneRow);
   } catch (err) {
-    wrap.innerHTML = `<p class="error">${err.message}</p>`;
+    wrap.innerHTML = /no meals match/i.test(err.message)
+      ? `<p class="muted">✓ Recorded. Nothing else matches right now — try fewer tag filters, or add some new meals.</p>`
+      : `<p class="error">${err.message}</p>`;
   }
 }
 
@@ -248,7 +257,10 @@ $('#pick-again').addEventListener('click', rollPick);
 $('#pick-new').addEventListener('click', rollNew);
 $('#pick-plan').addEventListener('click', () => logPickAs('planned'));
 $('#pick-eaten').addEventListener('click', () => logPickAs('eaten'));
-$('#pick-show-recs').addEventListener('click', showRecommendations);
+$('#pick-show-recs').addEventListener('click', () => {
+  recDeclined.clear();
+  showRecommendations();
+});
 $('#pick-variety').addEventListener('input', () => {
   $('#variety-value').textContent = currentVariety().toFixed(2);
 });

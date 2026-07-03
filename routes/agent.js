@@ -580,9 +580,14 @@ router.get('/recommendations', (req, res) => {
   const n = clampInt(req.query.n, 1, 25, 5);
   const eater = ['joseph', 'christine', 'both'].includes(req.query.eater) ? req.query.eater : 'christine';
 
+  // Explicit exclusions (?exclude=1,2 or repeated ?exclude=) — used by the
+  // UI's "none of these" reroll so declined meals don't come straight back.
+  const excludeIds = [].concat(req.query.exclude || [])
+    .flatMap(v => String(v).split(','))
+    .map(Number).filter(Number.isFinite);
+
   // If we know which slot/date this is for, exclude meals already occupying
   // adjacent meal occasions (no back-to-back repeats).
-  const excludeIds = [];
   const forDate = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') ? req.query.date : null;
   if (forDate) {
     const near = [isoOffset(forDate, -1), forDate, isoOffset(forDate, 1)];
