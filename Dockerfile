@@ -14,6 +14,12 @@ RUN npm install --omit=dev --no-audit --no-fund
 FROM node:20-bookworm-slim AS runtime
 WORKDIR /app
 
+# slim images omit tzdata, so a TZ env var (e.g. America/Los_Angeles from
+# docker-compose) silently falls back to UTC. That breaks "today" logic —
+# entries logged in the evening would land on tomorrow's date.
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV NODE_ENV=production \
     PORT=3000 \
     DATA_DIR=/data

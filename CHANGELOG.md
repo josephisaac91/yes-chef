@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.12.1] — 2026-07-03
+
+### Fixed
+
+- **Container ran on UTC — evening entries landed on tomorrow's date.** The
+  `node:20-bookworm-slim` base image ships without `tzdata`, so the compose
+  file's `TZ=America/Los_Angeles` silently fell back to UTC: after ~4–5pm
+  Pacific, "today" (entry default dates, Plan highlight, the scorer's
+  days-since math) rolled over a day early. The runtime image now installs
+  `tzdata`. Note: `created_at` timestamps in SQLite remain UTC by design;
+  this fix is about local *dates*.
+
+---
+
 ## [0.12.0] — 2026-07-02
 
 ### Added — Remote MCP endpoint (claude.ai / Cowork custom connector)
