@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.13.0] — 2026-07-03
+
+### Added — Algorithm & statistics visualizations (hand-rolled SVG, no deps)
+
+- **Cadence sparklines on the top-5**: each suggestion shows its own dueness
+  curve with a dot marking where the meal sits today — rising = coming due,
+  past the peak = due, near the origin = just eaten. Curve data comes from the
+  real model (`?curve=1` on recommendations; new `GET /api/v1/agent/model/curve`).
+- **"How suggestions are scored" explainer** on the Pick tab: an annotated
+  dueness curve (drawn from the live model, not a lookalike) plus the
+  multiplier chips (🔥×1.5 · 😣×0.25 · 👍×1.15 · passed-over ×0.75).
+- **Stats panel charts** (History): 12-week eating-rhythm columns, a by-slot
+  part-to-whole bar reusing the calendar's slot identity colors (CVD-validated
+  order, separate validated steps for dark mode), a top-tags bar chart, and a
+  new **Top-5 acceptance** stat tile — the % of answered suggestion batches
+  where one was chosen, i.e. the live KPI for whether the model is working.
+- Theme-aware throughout; charts redraw on OS light/dark switch.
+
+---
+
 ## [0.12.1] — 2026-07-03
 
 ### Fixed

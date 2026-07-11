@@ -103,6 +103,22 @@
       </div>
       <div id="pick-recommendations" class="recommendations" hidden></div>
 
+      <details class="card" id="algo-explainer">
+        <summary><strong>📈 How suggestions are scored</strong> <span class="muted">— each meal runs on its own clock</span></summary>
+        <div id="algo-curve-wrap" class="chart-block"></div>
+        <div class="algo-multipliers">
+          <span class="chip">🔥 on a kick <b>×1.5</b></span>
+          <span class="chip">😣 sat poorly <b>×0.25</b></span>
+          <span class="chip">👍 liked it <b>×1.15</b></span>
+          <span class="chip">✗ passed over this week <b>×0.75</b></span>
+        </div>
+        <p class="muted" style="font-size:.8rem; margin:.5rem 0 0">
+          Every meal's score follows this curve on <em>its own</em> typical re-eat gap (learned from history),
+          then the multipliers above apply. The <strong>variety</strong> slider blends this model (1) with pure chance (0).
+          The mini-curves on each suggestion show where that meal sits right now — the dot on the rise means it's coming due.
+        </p>
+      </details>
+
       <div id="pick-result" class="card pick-result" hidden>
         <h3 id="pick-name"></h3>
         <div id="pick-meal-tags" class="tag-chips read-only"></div>

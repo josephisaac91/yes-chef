@@ -17,7 +17,20 @@ const {
   EATERS, VALID_REACTIONS, defaultEaterForSlot,
   logSuggestionBatch, resolveSuggestionBatch, listSuggestionBatches,
 } = require('../db');
-const { pickMeals, localTodayISO } = require('../lib/pick-algorithm');
+const { pickMeals, dueness, localTodayISO } = require('../lib/pick-algorithm');
+
+// Sample a meal's dueness curve for the frontend to draw. Pure function of the
+// typical gap; ~36 points out to 2.4× the gap. y is 0..1.
+function duenessCurve(gap) {
+  const g = Math.max(1, Number(gap) || 7);
+  const maxD = Math.ceil(g * 2.4);
+  const step = Math.max(1, Math.round(maxD / 36 * 10) / 10);
+  const points = [];
+  for (let d = 0; d <= maxD + 1e-9; d += step) {
+    points.push([Number(d.toFixed(1)), Number(dueness(d, g).toFixed(3))]);
+  }
+  return { gap: g, max_d: maxD, points };
+}
 const ai = require('../lib/ai-provider');
 const comfy = require('../lib/comfyui');
 const { generateMealImage } = require('../lib/photos');
@@ -601,6 +614,16 @@ router.get('/recommendations', (req, res) => {
   if (!result.picks.length) return res.status(404).json({ error: 'no meals match' });
   attachTagsToMeals(result.picks);
 
+  // With curve=1 each pick carries its dueness curve + current position, so
+  // the UI can draw a "where is this meal on its own clock" sparkline.
+  if (req.query.curve === '1') {
+    for (const p of result.picks) {
+      if (p._days_since != null && p._typical_gap_days) {
+        p._curve = { ...duenessCurve(p._typical_gap_days), now: p._days_since };
+      }
+    }
+  }
+
   let batch_id = null;
   if (req.query.log === '1' || req.query.log === 'true') {
     const context = {
@@ -620,6 +643,16 @@ router.get('/recommendations', (req, res) => {
     batch_id,
     picks: result.picks,
   });
+});
+
+// ---------------------------------------------------------------------------
+// GET /api/v1/agent/model/curve?gap=7
+// The dueness curve for a given typical gap — used by the "how scoring works"
+// explainer so the diagram is drawn from the real model, not a lookalike.
+// ---------------------------------------------------------------------------
+router.get('/model/curve', (req, res) => {
+  const gap = Math.min(90, Math.max(1, parseInt(req.query.gap ?? '7', 10) || 7));
+  res.json(duenessCurve(gap));
 });
 
 // ---------------------------------------------------------------------------

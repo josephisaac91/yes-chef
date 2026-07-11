@@ -82,8 +82,78 @@ $('#logout-form').addEventListener('submit', async (e) => {
 });
 
 // ============================================================
-//                          PICK
+//                    CHARTS (hand-rolled SVG)
 // ============================================================
+// Thin marks, hairline solid grid, text in text-tokens (never series color),
+// 2px surface gaps between touching fills, ≥8px markers with a surface ring.
+// Slot identity colors match the calendar dots; dark mode uses its own
+// validated darker steps (not an automatic flip).
+
+const chartIsDark = () => window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+// Fixed order (validated for CVD adjacency): lunch, breakfast, dinner, side, snack.
+const SLOT_SERIES = [
+  { key: 'lunch',     label: 'lunch',     light: '#10b981', dark: '#059669' },
+  { key: 'breakfast', label: 'breakfast', light: '#f59e0b', dark: '#d97706' },
+  { key: 'dinner',    label: 'dinner',    light: '#6366f1', dark: '#6366f1' },
+  { key: 'side',      label: 'side',      light: '#84cc16', dark: '#65a30d' },
+  { key: 'snack',     label: 'snack',     light: '#ec4899', dark: '#ec4899' },
+  { key: '',          label: 'no slot',   light: '#9ca3af', dark: '#6b7280' },
+];
+const slotColor = (s) => {
+  const row = SLOT_SERIES.find(x => x.key === s) || SLOT_SERIES[SLOT_SERIES.length - 1];
+  return chartIsDark() ? row.dark : row.light;
+};
+const accentColor = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#d97706';
+
+// Mini dueness sparkline for a top-5 row: the meal's own curve + a dot at
+// "now". Single series — no legend; the row's why-text is the label.
+function sparklineSVG(curve, { w = 104, h = 30 } = {}) {
+  const pts = curve.points;
+  const maxD = curve.max_d || pts[pts.length - 1][0] || 1;
+  const X = (d) => 2 + (d / maxD) * (w - 4);
+  const Y = (y) => (h - 3) - y * (h - 8);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  const area = `${line}L${X(maxD).toFixed(1)},${h - 1}L${X(0).toFixed(1)},${h - 1}Z`;
+  const nowD = Math.min(curve.now, maxD);
+  const nowY = (() => { // nearest sampled y for the marker
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p[0] - nowD) < Math.abs(best[0] - nowD)) best = p;
+    return best[1];
+  })();
+  const ac = accentColor();
+  return `<svg class="rec-spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img"
+      aria-label="due-ness curve; now at day ${curve.now} of a ~${curve.gap}-day cycle">
+    <title>typical gap ~${curve.gap}d — dot = today (day ${curve.now})</title>
+    <path d="${area}" fill="${ac}" opacity="0.1"></path>
+    <path d="${line}" fill="none" stroke="${ac}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>
+    <circle cx="${X(nowD).toFixed(1)}" cy="${Y(nowY).toFixed(1)}" r="4" fill="${ac}" stroke="var(--card)" stroke-width="2"></circle>
+  </svg>`;
+}
+
+// Annotated dueness curve for the explainer card. Drawn from the real model
+// (fetched from /model/curve) — not a lookalike.
+function explainerCurveSVG(curve, { w = 560, h = 150 } = {}) {
+  const pts = curve.points;
+  const maxD = curve.max_d;
+  const padL = 8, padR = 8, padT = 22, padB = 24;
+  const X = (d) => padL + (d / maxD) * (w - padL - padR);
+  const Y = (y) => padT + (1 - y) * (h - padT - padB);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  const area = `${line}L${X(maxD).toFixed(1)},${Y(0)}L${X(0)},${Y(0)}Z`;
+  const ac = accentColor();
+  const peakX = X(curve.gap), peakY = Y(1);
+  return `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="meal score versus days since last eaten">
+    <line x1="${padL}" y1="${Y(0)}" x2="${w - padR}" y2="${Y(0)}" stroke="var(--line)" stroke-width="1"></line>
+    <path d="${area}" fill="${ac}" opacity="0.1"></path>
+    <path d="${line}" fill="none" stroke="${ac}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></path>
+    <circle cx="${peakX.toFixed(1)}" cy="${peakY}" r="4" fill="${ac}" stroke="var(--card)" stroke-width="2"></circle>
+    <text x="${X(curve.gap * 0.18)}" y="${Y(0.32)}" class="chart-note">too soon</text>
+    <text x="${peakX}" y="${peakY - 8}" text-anchor="middle" class="chart-note">due — its typical gap (~${curve.gap}d here)</text>
+    <text x="${X(maxD * 0.86)}" y="${Y(0.42)}" text-anchor="end" class="chart-note">old favourites keep a floor</text>
+    <text x="${padL}" y="${h - 6}" class="chart-note">days since last eaten →</text>
+    <text x="${padL}" y="${padT - 8}" class="chart-note">score</text>
+  </svg>`;
+}
 function renderPickTags() {
   const wrap = $('#pick-tags');
   wrap.innerHTML = '';
@@ -163,6 +233,7 @@ async function showRecommendations({ rerolled = false } = {}) {
   params.set('variety', String(currentVariety()));
   params.set('n', '5');
   params.set('log', '1');
+  params.set('curve', '1');
   params.set('slot', $('#pick-slot').value);
   params.set('eater', $('#pick-eater').value);
   if ($('#pick-date').value) params.set('date', $('#pick-date').value);
@@ -184,11 +255,13 @@ async function showRecommendations({ rerolled = false } = {}) {
       row.className = 'rec-row';
       const tagStr = (m.tags || []).map(t => t.name).join(' · ');
       const why = m._why || (m._days_since == null ? 'never eaten' : `${m._days_since}d ago · eaten ${m._eaten_count}×`);
+      const spark = m._curve ? sparklineSVG(m._curve) : '';
       row.innerHTML = `
-        <div>
+        <div style="flex:1; min-width:0">
           <div><strong>${escapeHtml(m.name)}</strong> ${tagStr ? `<span class="meta">· ${escapeHtml(tagStr)}</span>` : ''}</div>
           <div class="meta">${escapeHtml(why)}</div>
         </div>
+        ${spark}
         <button class="primary" data-id="${m.id}">Pick</button>`;
       row.querySelector('button').addEventListener('click', () => {
         if (batchId) {
@@ -260,6 +333,19 @@ $('#pick-eaten').addEventListener('click', () => logPickAs('eaten'));
 $('#pick-show-recs').addEventListener('click', () => {
   recDeclined.clear();
   showRecommendations();
+});
+
+// Explainer diagram: fetched from the real model on first open.
+$('#algo-explainer')?.addEventListener('toggle', async (ev) => {
+  const wrap = $('#algo-curve-wrap');
+  if (!ev.target.open || wrap.dataset.loaded) return;
+  try {
+    const curve = await api('/api/v1/agent/model/curve?gap=7');
+    wrap.innerHTML = explainerCurveSVG(curve);
+    wrap.dataset.loaded = '1';
+  } catch (err) {
+    wrap.innerHTML = `<p class="muted">Could not load the curve: ${escapeHtml(err.message)}</p>`;
+  }
 });
 $('#pick-variety').addEventListener('input', () => {
   $('#variety-value').textContent = currentVariety().toFixed(2);
@@ -548,18 +634,116 @@ $$('#history-view-selector button').forEach(b => {
   });
 });
 
+// 12 weeks of eaten entries → weekly counts (Mon-start buckets, oldest first).
+function weeklyBuckets(entries, weeks = 12) {
+  const mon = weekStart(new Date());
+  const buckets = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const start = new Date(mon); start.setDate(mon.getDate() - i * 7);
+    buckets.push({ start: toISO(start), count: 0 });
+  }
+  for (const e of entries) {
+    for (let i = buckets.length - 1; i >= 0; i--) {
+      if (e.on_date >= buckets[i].start) { buckets[i].count++; break; }
+    }
+  }
+  return buckets;
+}
+
+// Columns: ≤24px wide, 4px rounded caps, square baseline, hairline grid,
+// selective labels (max + latest), native title tooltips per column.
+function weeklyColumnsSVG(buckets, { w = 560, h = 120 } = {}) {
+  const padB = 18, padT = 14;
+  const maxV = Math.max(1, ...buckets.map(b => b.count));
+  const slot = w / buckets.length;
+  const bw = Math.min(24, slot - 4);
+  const Y = (v) => padT + (1 - v / maxV) * (h - padT - padB);
+  const maxIdx = buckets.findIndex(b => b.count === maxV);
+  const cols = buckets.map((b, i) => {
+    const x = i * slot + (slot - bw) / 2;
+    const y = Y(b.count), bh = Math.max(0, h - padB - y);
+    const d = new Date(b.start + 'T00:00');
+    const wk = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const label = (i === maxIdx || i === buckets.length - 1) && b.count > 0
+      ? `<text x="${x + bw / 2}" y="${y - 4}" text-anchor="middle" class="chart-note">${b.count}</text>` : '';
+    const rect = b.count === 0 ? '' :
+      `<path d="M${x},${h - padB} L${x},${y + 4} Q${x},${y} ${x + 4},${y} L${x + bw - 4},${y} Q${x + bw},${y} ${x + bw},${y + 4} L${x + bw},${h - padB} Z"
+        fill="${accentColor()}"><title>week of ${wk}: ${b.count} meals</title></path>`;
+    const tick = i % 4 === 0 ? `<text x="${x + bw / 2}" y="${h - 5}" text-anchor="middle" class="chart-note">${wk}</text>` : '';
+    return rect + label + tick;
+  }).join('');
+  return `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="meals eaten per week, last ${buckets.length} weeks">
+    <line x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" stroke="var(--line)" stroke-width="1"></line>
+    <line x1="0" y1="${Y(maxV)}" x2="${w}" y2="${Y(maxV)}" stroke="var(--line)" stroke-width="1"></line>
+    ${cols}
+  </svg>`;
+}
+
+// Part-to-whole slot bar: one horizontal stack, 2px surface gaps between
+// segments, legend below with labels + counts (identity never color-alone).
+function slotStackSVG(bySlot, { w = 560, h = 20 } = {}) {
+  const rows = SLOT_SERIES
+    .map(s => ({ ...s, count: (bySlot.find(b => (b.slot || '') === s.key) || {}).count || 0 }))
+    .filter(r => r.count > 0);
+  const total = rows.reduce((a, r) => a + r.count, 0);
+  if (!total) return '<p class="muted">No data yet.</p>';
+  let x = 0;
+  const segs = rows.map((r, i) => {
+    const segW = (r.count / total) * (w - (rows.length - 1) * 2);
+    const rx = i === 0 || i === rows.length - 1 ? 4 : 0;
+    const seg = `<rect x="${x.toFixed(1)}" y="0" width="${segW.toFixed(1)}" height="${h}" rx="${rx}"
+      fill="${chartIsDark() ? r.dark : r.light}"><title>${r.label}: ${r.count} (${Math.round(r.count / total * 100)}%)</title></rect>`;
+    x += segW + 2;
+    return seg;
+  }).join('');
+  const legend = rows.map(r =>
+    `<span class="legend-item"><span class="legend-dot" style="background:${chartIsDark() ? r.dark : r.light}"></span>${escapeHtml(r.label)} <span class="muted">×${r.count}</span></span>`
+  ).join('');
+  return `<svg width="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="meals by slot">${segs}</svg>
+    <div class="legend-row">${legend}</div>`;
+}
+
+// Top tags: horizontal bars, one hue (magnitude), value at the tip,
+// names in text tokens on the left.
+function tagBarsSVG(byTag, { w = 560, rowH = 22 } = {}) {
+  const rows = byTag.slice(0, 8);
+  if (!rows.length) return '<p class="muted">No data yet.</p>';
+  const maxV = Math.max(...rows.map(r => r.count));
+  const labelW = 130, valW = 34;
+  const h = rows.length * rowH;
+  const bars = rows.map((r, i) => {
+    const y = i * rowH + 3, bh = rowH - 7;
+    const bwFull = w - labelW - valW;
+    const bw = Math.max(2, (r.count / maxV) * bwFull);
+    return `
+      <text x="${labelW - 8}" y="${y + bh - 3}" text-anchor="end" class="chart-label">${escapeHtml(r.tag)}</text>
+      <path d="M${labelW},${y} L${labelW + bw - 4},${y} Q${labelW + bw},${y} ${labelW + bw},${y + 4} L${labelW + bw},${y + bh - 4} Q${labelW + bw},${y + bh} ${labelW + bw - 4},${y + bh} L${labelW},${y + bh} Z"
+        fill="${accentColor()}"><title>${escapeHtml(r.tag)}: ${r.count}</title></path>
+      <text x="${labelW + bw + 6}" y="${y + bh - 3}" class="chart-note">${r.count}</text>`;
+  }).join('');
+  return `<svg width="100%" viewBox="0 0 ${w} ${h}" role="img" aria-label="most-used tags">${bars}</svg>`;
+}
+
 async function renderStats() {
   const body = $('#stats-body');
   const summary = $('#stats-summary');
   try {
-    const s = await api('/api/v1/agent/stats?days=365');
+    const from84 = isoDateOffset(todayISO(), -83);
+    const [s, recentEntries, sugg] = await Promise.all([
+      api('/api/v1/agent/stats?days=365'),
+      api(`/api/entries?status=eaten&from=${from84}&to=${todayISO()}`).catch(() => []),
+      api('/api/v1/agent/suggestions?limit=200').catch(() => ({ batches: [] })),
+    ]);
     summary.textContent = `${s.total_eaten} meals · ${s.unique_meals} unique · variety ${s.variety_index.toFixed(2)} · ${s.streak_days}-day streak`;
+
+    // Model KPI: of the batches with recorded outcomes, how often was one chosen?
+    const resolved = (sugg.batches || []).filter(b => b.picks.some(p => p.outcome !== 'offered'));
+    const accepted = resolved.filter(b => b.picks.some(p => p.outcome === 'chosen'));
+    const accRate = resolved.length ? Math.round(accepted.length / resolved.length * 100) + '%' : '—';
+
     const top = s.top_meals.slice(0, 5)
       .map(m => `<li><strong>${escapeHtml(m.name)}</strong> <span class="muted">×${m.count}</span></li>`).join('');
-    const tags = s.by_tag.slice(0, 8)
-      .map(t => `<span class="chip">${escapeHtml(t.tag)} <span class="muted">×${t.count}</span></span>`).join(' ');
-    const slots = s.by_slot
-      .map(b => `<span class="chip">${escapeHtml(b.slot)} <span class="muted">×${b.count}</span></span>`).join(' ');
+
     body.innerHTML = `
       <div class="stat-row">
         <div class="stat-card">
@@ -579,18 +763,27 @@ async function renderStats() {
           <div class="stat-label">Current streak</div>
           <div class="stat-num">${s.streak_days}d</div>
         </div>
+        <div class="stat-card">
+          <div class="stat-label">Top-5 acceptance</div>
+          <div class="stat-num">${accRate}</div>
+          <div class="muted" style="font-size:.7rem">${resolved.length ? `of ${resolved.length} answered batch${resolved.length === 1 ? '' : 'es'}` : 'no answered batches yet'}</div>
+        </div>
+      </div>
+      <div class="stat-section">
+        <h4>Weekly rhythm <span class="muted">(meals eaten, last 12 weeks)</span></h4>
+        <div class="chart-block">${weeklyColumnsSVG(weeklyBuckets(recentEntries))}</div>
+      </div>
+      <div class="stat-section">
+        <h4>By slot</h4>
+        <div class="chart-block">${slotStackSVG(s.by_slot)}</div>
+      </div>
+      <div class="stat-section">
+        <h4>Most-used tags</h4>
+        <div class="chart-block">${tagBarsSVG(s.by_tag)}</div>
       </div>
       <div class="stat-section">
         <h4>Most-eaten</h4>
         <ol class="top-meals">${top || '<li class="muted">No data yet.</li>'}</ol>
-      </div>
-      <div class="stat-section">
-        <h4>By slot</h4>
-        <div class="tag-chips read-only">${slots || '<span class="muted">No data yet.</span>'}</div>
-      </div>
-      <div class="stat-section">
-        <h4>Most-used tags</h4>
-        <div class="tag-chips read-only">${tags || '<span class="muted">No data yet.</span>'}</div>
       </div>
     `;
   } catch (err) {
@@ -2184,6 +2377,14 @@ async function refreshNotesBanner() {
     }
   } catch { /* offline / unauthenticated */ }
 }
+
+// Redraw charts when the OS theme flips — dark mode uses its own validated
+// color steps, so charts must re-render rather than rely on CSS alone.
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+  if (!$('section[data-view="history"]').hidden) renderStats();
+  const wrap = $('#algo-curve-wrap');
+  if (wrap?.dataset.loaded) { delete wrap.dataset.loaded; $('#algo-explainer').open && $('#algo-explainer').dispatchEvent(new Event('toggle')); }
+});
 
 // ----------------------- boot -----------------------
 (async () => {
