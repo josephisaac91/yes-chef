@@ -17,6 +17,7 @@
       <button class="tab" data-tab="pick">Pick</button>
       <button class="tab" data-tab="plan">Plan</button>
       <button class="tab" data-tab="history">History</button>
+      <button class="tab" data-tab="discover">Discover</button>
       <button class="tab" data-tab="photos">Photos</button>
       <button class="tab" data-tab="meals">Meals</button>
       <button class="tab" data-tab="settings">Settings</button>
@@ -201,6 +202,36 @@
       <p class="muted">Everything we've eaten. <strong>Tap a meal</strong> to react — 👍 liked it / 😣 sat poorly — or delete it. Reactions teach the suggestion model.</p>
       <div id="history-calendar" class="history-calendar"></div>
     </section>
+
+    <!-- ============ DISCOVER ============ -->
+    <section class="view" data-view="discover" hidden>
+      <div class="view-header">
+        <h2>Discover</h2>
+        <span id="discover-count" class="muted"></span>
+      </div>
+      <p class="muted">Web-curated finds from your discovery agent — new dishes to cook and places to try. They join the meal library (and the suggestion model) only when you promote them.</p>
+      <div class="filter-row">
+        <div id="discover-filters" class="tag-chips"></div>
+      </div>
+      <div id="discover-list" class="discover-list"></div>
+    </section>
+
+    <!-- ====== Discovery "tried it" outcome dialog ====== -->
+    <dialog id="disc-outcome-dialog" class="ai-edit-dialog">
+      <form method="dialog">
+        <h3 id="disc-outcome-title">How was it?</h3>
+        <div class="disc-stars" id="disc-stars">
+          <button type="button" data-star="1">★</button><button type="button" data-star="2">★</button><button type="button" data-star="3">★</button><button type="button" data-star="4">★</button><button type="button" data-star="5">★</button>
+        </div>
+        <label>Note <span class="muted" style="font-weight:400">(optional)</span>
+          <textarea id="disc-outcome-note" rows="2" placeholder="e.g. great broth, a bit far"></textarea>
+        </label>
+        <div class="row" style="margin-top:.5rem">
+          <button type="button" id="disc-outcome-save" class="primary">Mark tried</button>
+          <button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
     <!-- ============ MEALS ============ -->
     <!-- ============ PHOTOS ============ -->

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.15.0] — 2026-07-20
+
+### Added — Discover tab (discovery inbox UI, the spec's v1.5)
+
+- New **Discover** tab in the web app: the discovery inbox as cards, grouped
+  by status via filter chips with live counts (To try / Tried / In library /
+  Skipped) and a pending badge. Place cards show cuisine, area, dine-in/takeout
+  and price level plus source/map links; meal ideas show their pitch line.
+- One-tap actions mapping to the PATCH endpoint: **✓ Tried it** (opens a small
+  1–5 star + note dialog), **⏭ Skip**, **⬆ Add to library** (meal ideas only,
+  with confirm — promoted cards note that suggestions will pick the meal up),
+  and **↩ Back to inbox** for skipped items.
+
+---
+
 ## [0.14.0] — 2026-07-20
 
 ### Added — Discovery inbox (web-curated meal ideas & places)

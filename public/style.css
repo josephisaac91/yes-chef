@@ -840,3 +840,24 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 }
 #token-copy-btn { flex: 0 0 auto; font-size: .8rem; }
 #token-create-status.error { color: var(--bad); }
+
+/* ---------- Discover (discovery inbox) ---------- */
+.discover-list { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.disc-card { margin-bottom: 0; display: flex; flex-direction: column; }
+.disc-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.disc-kind {
+  font-size: .7rem; color: var(--muted); text-transform: uppercase;
+  letter-spacing: .04em; border: 1px solid var(--line);
+  padding: .1rem .4rem; border-radius: 999px;
+}
+.disc-summary { margin: .4rem 0 .25rem; font-size: .9rem; line-height: 1.4; }
+.disc-meta { font-size: .8rem; margin-top: .15rem; }
+.disc-actions { margin-top: auto; padding-top: .6rem; }
+.disc-actions button { font-size: .85rem; }
+.disc-stars { display: flex; gap: .15rem; margin: .25rem 0 .5rem; }
+.disc-stars button {
+  font-size: 1.4rem; padding: .1rem .3rem; border: none; background: transparent;
+  color: var(--line); cursor: pointer; box-shadow: none;
+}
+.disc-stars button.on { color: var(--accent); }
+.disc-stars button:hover { transform: none; box-shadow: none; }

@@ -59,8 +59,8 @@ function showTab(name) {
   $$('.view').forEach(v => v.hidden = v.dataset.view !== name);
   const renderers = {
     home: renderHome, pick: renderPick, plan: renderPlan,
-    history: renderHistory, photos: renderPhotos, meals: renderMeals,
-    settings: renderSettings,
+    history: renderHistory, discover: renderDiscover, photos: renderPhotos,
+    meals: renderMeals, settings: renderSettings,
   };
   renderers[name]?.();
   // Keep the URL hash in sync for shareable links + browser back/forward.
@@ -1001,6 +1001,134 @@ $('#history-add-pick').addEventListener('click', async () => {
     await api('/api/entries', { method: 'POST', body: { meal_id: meal.id, on_date: date, slot, eater, status: 'eaten' } });
     renderHistory();
   } catch (err) { alert(err.message); }
+});
+
+// ============================================================
+//                        DISCOVER
+// ============================================================
+// The discovery inbox: web-curated finds staged outside the meal library.
+// Grouped by status; actions map to PATCH /api/v1/agent/discoveries/:id.
+
+let discFilter = 'to_try';
+const DISC_STATUSES = [
+  { key: 'to_try',   label: 'To try' },
+  { key: 'tried',    label: 'Tried' },
+  { key: 'promoted', label: 'In library' },
+  { key: 'skipped',  label: 'Skipped' },
+];
+
+async function renderDiscover() {
+  const data = await api('/api/v1/agent/discoveries?limit=200').catch(() => ({ discoveries: [], total_pending: 0 }));
+  const all = data.discoveries || [];
+  $('#discover-count').textContent = data.total_pending ? `${data.total_pending} to try` : '';
+
+  // Status filter chips with counts.
+  const filters = $('#discover-filters');
+  filters.innerHTML = '';
+  for (const s of DISC_STATUSES) {
+    const n = all.filter(d => d.status === s.key).length;
+    filters.appendChild(chip(`${s.label} ${n ? '· ' + n : ''}`.trim(), {
+      on: discFilter === s.key,
+      onClick: () => { discFilter = s.key; renderDiscover(); },
+    }));
+  }
+
+  const wrap = $('#discover-list');
+  wrap.innerHTML = '';
+  const shown = all.filter(d => d.status === discFilter);
+  if (!shown.length) {
+    wrap.innerHTML = `<p class="muted">${discFilter === 'to_try'
+      ? 'Inbox empty — ask your discovery agent to find some new ideas. 🎉'
+      : 'Nothing here yet.'}</p>`;
+    return;
+  }
+  for (const d of shown) wrap.appendChild(discoveryCard(d));
+}
+
+function discoveryCard(d) {
+  const card = document.createElement('div');
+  card.className = 'card disc-card';
+  const kindBadge = d.kind === 'place' ? '📍 place' : '🍳 meal idea';
+  const priceStr = d.price_level ? '· ' + '$'.repeat(d.price_level) : '';
+  const fulfill = { dine_in: '🍽 dine-in', takeout: '🥡 takeout', both: '🍽🥡 dine-in or takeout' }[d.fulfillment] || '';
+  const placeMeta = d.kind === 'place'
+    ? [d.area, fulfill, priceStr].filter(Boolean).join(' · ')
+    : '';
+  const stars = d.rating ? '★'.repeat(d.rating) + '☆'.repeat(5 - d.rating) : '';
+  const links = [
+    d.source_url ? `<a href="${escapeHtml(d.source_url)}" target="_blank" rel="noopener">source</a>` : '',
+    d.maps_url ? `<a href="${escapeHtml(d.maps_url)}" target="_blank" rel="noopener">map</a>` : '',
+  ].filter(Boolean).join(' · ');
+
+  card.innerHTML = `
+    <div class="disc-head">
+      <strong>${escapeHtml(d.name)}</strong>
+      <span class="disc-kind">${kindBadge}</span>
+      ${d.cuisine ? `<span class="chip">${escapeHtml(d.cuisine)}</span>` : ''}
+    </div>
+    <p class="disc-summary">${escapeHtml(d.summary)}</p>
+    ${placeMeta ? `<div class="disc-meta muted">${escapeHtml(placeMeta)}</div>` : ''}
+    ${stars ? `<div class="disc-meta">${stars}${d.outcome_note ? ` <span class="muted">— ${escapeHtml(d.outcome_note)}</span>` : ''}</div>` : ''}
+    ${links ? `<div class="disc-meta">${links}</div>` : ''}
+    <div class="row disc-actions"></div>`;
+
+  const actions = card.querySelector('.disc-actions');
+  const btn = (label, cls, fn) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.addEventListener('click', fn);
+    actions.appendChild(b);
+  };
+  const patch = async (body, confirmMsg) => {
+    if (confirmMsg && !confirm(confirmMsg)) return;
+    try { await api(`/api/v1/agent/discoveries/${d.id}`, { method: 'PATCH', body }); renderDiscover(); }
+    catch (err) { alert(err.message); }
+  };
+
+  if (d.status === 'to_try' || d.status === 'tried') {
+    if (d.status === 'to_try') btn('✓ Tried it', 'primary', () => openDiscOutcome(d));
+    if (d.kind === 'meal_idea' && !d.promoted_meal_id) {
+      btn('⬆ Add to library', d.status === 'tried' ? 'primary' : '', () =>
+        patch({ promote: true }, `Add "${d.name}" to the meal library? It will start appearing in suggestions.`));
+    }
+    if (d.status === 'to_try') btn('⏭ Skip', '', () => patch({ status: 'skipped' }));
+  }
+  if (d.status === 'promoted') {
+    const note = document.createElement('span');
+    note.className = 'muted';
+    note.style.fontSize = '.82rem';
+    note.textContent = '✓ In the meal library — suggestions will pick it up.';
+    actions.appendChild(note);
+  }
+  if (d.status === 'skipped') btn('↩ Back to inbox', '', () => patch({ status: 'to_try' }));
+  return card;
+}
+
+// "Tried it" dialog: optional 1–5 stars + note.
+let discOutcomeTarget = null;
+let discOutcomeRating = null;
+function openDiscOutcome(d) {
+  discOutcomeTarget = d;
+  discOutcomeRating = null;
+  $('#disc-outcome-title').textContent = `How was ${d.name}?`;
+  $('#disc-outcome-note').value = '';
+  $$('#disc-stars button').forEach(b => b.classList.remove('on'));
+  $('#disc-outcome-dialog').showModal();
+}
+$$('#disc-stars button').forEach(b => b.addEventListener('click', () => {
+  discOutcomeRating = parseInt(b.dataset.star, 10);
+  $$('#disc-stars button').forEach(x => x.classList.toggle('on', parseInt(x.dataset.star, 10) <= discOutcomeRating));
+}));
+$('#disc-outcome-save').addEventListener('click', async () => {
+  if (!discOutcomeTarget) return;
+  const body = { status: 'tried' };
+  if (discOutcomeRating) body.rating = discOutcomeRating;
+  const note = $('#disc-outcome-note').value.trim();
+  if (note) body.outcome_note = note;
+  $('#disc-outcome-dialog').close();
+  try { await api(`/api/v1/agent/discoveries/${discOutcomeTarget.id}`, { method: 'PATCH', body }); renderDiscover(); }
+  catch (err) { alert(err.message); }
 });
 
 // ============================================================
@@ -2395,4 +2523,4 @@ window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',
 })();
 // Honour an existing hash (e.g. landed via /#photos), otherwise default to home.
 const initialTab = (location.hash || '#home').slice(1);
-showTab(['home','pick','plan','history','photos','meals','settings'].includes(initialTab) ? initialTab : 'home');
+showTab(['home','pick','plan','history','discover','photos','meals','settings'].includes(initialTab) ? initialTab : 'home');
