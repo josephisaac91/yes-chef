@@ -55,6 +55,9 @@ router.get('/spec', (req, res) => {
       { method: 'POST', path: '/api/v1/agent/meals',           desc: 'Create a new meal { name, notes?, tags?, nutrition? }' },
       { method: 'POST', path: '/api/v1/agent/entries',         desc: 'Log/plan a meal { meal_id, on_date?, slot?, status?, eater?, reaction? }' },
       { method: 'GET',  path: '/api/v1/agent/suggestions',     desc: 'Recent suggestion batches + outcomes (ground truth for the model)' },
+      { method: 'POST', path: '/api/v1/agent/discoveries',     desc: 'Save a batch of web-curated discoveries (meal ideas / places); dedupes' },
+      { method: 'GET',  path: '/api/v1/agent/discoveries',     desc: 'List the discovery inbox (?kind=&status=&batch_id=&query=&limit=)' },
+      { method: 'PATCH',path: '/api/v1/agent/discoveries/:id', desc: 'Record outcome (tried/skipped/rating/note) or promote a meal idea to the library' },
       { method: 'POST', path: '/api/v1/agent/suggestions/:batchId/outcome', desc: 'Record { chosen_meal_id } or { none: true } for a batch' },
       { method: 'POST', path: '/api/v1/agent/meals/:id/generate-image', desc: 'Generate a ComfyUI image for a meal { prompt?, mode?, photo_id? }' },
       { method: 'GET',  path: '/api/v1/agent/recommendations', desc: 'Top-N meal suggestions (variety-tunable)' },
@@ -763,6 +766,170 @@ router.post('/plan/suggest', (req, res) => {
     fallback:  result.fallback,
     variety, avoid_days, tags,
   });
+});
+
+// ---------------------------------------------------------------------------
+// Discovery inbox — web-curated candidates (meal ideas / places), staged
+// outside the meal library. Curation happens in an external Claude skill;
+// the server is the system of record: storage, dedup, outcomes, promotion.
+//   POST  /discoveries       save a batch (validates + dedupes)
+//   GET   /discoveries       list/filter, plus total_pending
+//   PATCH /discoveries/:id   outcome (tried/skipped/rating/note) or promote
+// ---------------------------------------------------------------------------
+const crypto = require('crypto');
+const DISCOVERY_KINDS = new Set(['meal_idea', 'place']);
+const DISCOVERY_STATUSES = new Set(['to_try', 'tried', 'promoted', 'skipped']);
+const FULFILLMENTS = new Set(['dine_in', 'takeout', 'both']);
+const normName = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
+
+function hydrateDiscovery(row) {
+  if (!row) return null;
+  const out = { ...row, tags: row.tags_json ? (safeJSON(row.tags_json) || []) : [] };
+  delete out.tags_json;
+  return out;
+}
+
+router.post('/discoveries', (req, res) => {
+  const b = req.body || {};
+  const batchLabel = typeof b.batch_label === 'string' ? b.batch_label.trim() : '';
+  const items = Array.isArray(b.items) ? b.items : null;
+  if (!items || !items.length) return res.status(400).json({ error: 'items[] required (1–12 discoveries)' });
+  if (items.length > 12) return res.status(400).json({ error: `too many items (${items.length}) — cap is 12 per call` });
+
+  // Validate everything up front; reject the whole call on any malformed item
+  // (the caller is an LLM — precise errors get self-corrected).
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i] || {};
+    const at = `item ${i + 1} ("${(it.name || '?')}")`;
+    if (!DISCOVERY_KINDS.has(it.kind)) return res.status(400).json({ error: `${at}: kind must be meal_idea or place` });
+    if (!it.name || !String(it.name).trim()) return res.status(400).json({ error: `${at}: name is required` });
+    if (!it.summary || !String(it.summary).trim()) return res.status(400).json({ error: `${at}: summary is required — the one-liner "why this pick, for us"` });
+    if (it.tags != null && !(Array.isArray(it.tags) && it.tags.every(t => typeof t === 'string'))) {
+      return res.status(400).json({ error: `${at}: tags must be an array of strings` });
+    }
+    if (it.kind === 'place') {
+      if (it.fulfillment != null && !FULFILLMENTS.has(it.fulfillment)) {
+        return res.status(400).json({ error: `${at}: fulfillment must be dine_in, takeout, or both` });
+      }
+      if (it.price_level != null && !(Number.isInteger(it.price_level) && it.price_level >= 1 && it.price_level <= 4)) {
+        return res.status(400).json({ error: `${at}: price_level must be an integer 1–4` });
+      }
+    }
+  }
+
+  // Dedup: case/whitespace-insensitive name, same kind, against non-skipped
+  // discoveries and (for meal ideas) the meal library. Duplicates reported,
+  // not written — recurring curation runs stay idempotent-ish.
+  const existing = db.prepare(`SELECT id, kind, name FROM discoveries WHERE status != 'skipped'`).all();
+  const existingByKind = new Map();
+  for (const r of existing) existingByKind.set(`${r.kind}|${normName(r.name)}`, r.id);
+  const libraryMeals = db.prepare('SELECT id, name FROM meals').all();
+  const libraryByName = new Map(libraryMeals.map(m => [normName(m.name), m.id]));
+
+  const batchId = crypto.randomUUID();
+  db.prepare('INSERT INTO discovery_batches (id, label) VALUES (?, ?)').run(batchId, batchLabel);
+
+  const ins = db.prepare(`
+    INSERT INTO discoveries (batch_id, kind, name, cuisine, summary, source_url, tags_json,
+                             address, area, fulfillment, price_level, maps_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const created = [];
+  const duplicates = [];
+  const tx = db.transaction(() => {
+    for (const it of items) {
+      const key = `${it.kind}|${normName(it.name)}`;
+      if (existingByKind.has(key)) {
+        duplicates.push({ name: it.name, existing_id: existingByKind.get(key), matched: 'discovery' });
+        continue;
+      }
+      if (it.kind === 'meal_idea' && libraryByName.has(normName(it.name))) {
+        duplicates.push({ name: it.name, existing_id: libraryByName.get(normName(it.name)), matched: 'library' });
+        continue;
+      }
+      const info = ins.run(
+        batchId, it.kind, String(it.name).trim(),
+        (it.cuisine || '').toLowerCase().trim(), String(it.summary).trim(),
+        it.source_url || '', it.tags?.length ? JSON.stringify(it.tags) : null,
+        it.address || '', it.area || '', it.fulfillment || null,
+        it.price_level ?? null, it.maps_url || ''
+      );
+      created.push(info.lastInsertRowid);
+      existingByKind.set(key, info.lastInsertRowid);  // in-call repeats dedupe too
+    }
+  });
+  tx();
+  res.status(201).json({ batch_id: batchId, created, duplicates });
+});
+
+router.get('/discoveries', (req, res) => {
+  const where = [];
+  const params = [];
+  if (req.query.kind && DISCOVERY_KINDS.has(req.query.kind)) { where.push('kind = ?'); params.push(req.query.kind); }
+  if (req.query.status && DISCOVERY_STATUSES.has(req.query.status)) { where.push('status = ?'); params.push(req.query.status); }
+  if (req.query.batch_id) { where.push('batch_id = ?'); params.push(req.query.batch_id); }
+  if (req.query.query) {
+    const q = `%${req.query.query}%`;
+    where.push('(name LIKE ? OR cuisine LIKE ? OR area LIKE ?)');
+    params.push(q, q, q);
+  }
+  const limit = clampInt(req.query.limit, 1, 200, 20);
+  const rows = db.prepare(`
+    SELECT * FROM discoveries ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY created_at DESC, id DESC LIMIT ?
+  `).all(...params, limit);
+  const total_pending = db.prepare(`SELECT COUNT(*) AS n FROM discoveries WHERE status = 'to_try'`).get().n;
+  res.json({ discoveries: rows.map(hydrateDiscovery), total_pending });
+});
+
+router.patch('/discoveries/:id', (req, res) => {
+  const row = db.prepare('SELECT * FROM discoveries WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'discovery not found' });
+  const b = req.body || {};
+
+  if (b.status != null && !DISCOVERY_STATUSES.has(b.status)) {
+    return res.status(400).json({ error: `bad status (use: ${[...DISCOVERY_STATUSES].join(', ')})` });
+  }
+  if (b.rating != null && !(Number.isInteger(b.rating) && b.rating >= 1 && b.rating <= 5)) {
+    return res.status(400).json({ error: 'rating must be an integer 1–5' });
+  }
+
+  let promotedMealId = null;
+  if (b.promote === true) {
+    if (row.kind !== 'meal_idea') {
+      return res.status(400).json({ error: 'only meal ideas can be promoted — a takeout order from a place is just logged as a meal' });
+    }
+    if (row.promoted_meal_id) {
+      return res.status(409).json({ error: `already promoted (meal_id ${row.promoted_meal_id})`, meal_id: row.promoted_meal_id });
+    }
+    // Same path as create_meal: name + tags (cuisine, web-find, own tags),
+    // summary + source carried into notes. The scorer picks it up organically.
+    const tags = [...new Set([row.cuisine, 'web-find', ...((safeJSON(row.tags_json) || []))].filter(Boolean))];
+    const notes = [row.summary, row.source_url].filter(Boolean).join('\n');
+    try {
+      const info = db.prepare('INSERT INTO meals (name, notes) VALUES (?, ?)').run(row.name, notes);
+      promotedMealId = info.lastInsertRowid;
+      setMealTags(promotedMealId, tags);
+    } catch (err) {
+      if (String(err).includes('UNIQUE')) {
+        return res.status(409).json({ error: `a library meal named "${row.name}" already exists — link it manually or rename` });
+      }
+      throw err;
+    }
+  }
+
+  const status = b.promote === true ? 'promoted' : (b.status ?? row.status);
+  const sets = ['status = ?', `updated_at = datetime('now')`];
+  const params = [status];
+  if (b.rating != null)       { sets.push('rating = ?');        params.push(b.rating); }
+  if (b.outcome_note != null) { sets.push('outcome_note = ?');  params.push(String(b.outcome_note)); }
+  if (promotedMealId != null) { sets.push('promoted_meal_id = ?'); params.push(promotedMealId); }
+  if (status === 'tried' && !row.tried_at) sets.push(`tried_at = datetime('now')`);
+  params.push(row.id);
+  db.prepare(`UPDATE discoveries SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+
+  const updated = hydrateDiscovery(db.prepare('SELECT * FROM discoveries WHERE id = ?').get(row.id));
+  res.json(promotedMealId != null ? { ...updated, meal_id: promotedMealId } : updated);
 });
 
 // ---------------------------------------------------------------------------

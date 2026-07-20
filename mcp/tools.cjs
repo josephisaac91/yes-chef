@@ -179,6 +179,53 @@ function registerTools(server, call) {
     },
     async ({ text, kind, due_date }) => ok(await call('POST', '/api/v1/agent/notes', { text, kind: kind || 'info', due_date })));
 
+  // ------------------------------------------------------- discovery inbox
+  server.tool('save_discoveries',
+    'Save a batch of web-curated discoveries — new meal ideas and/or places to try (restaurants, takeout spots). Creates one discovery batch, dedupes against existing discoveries and the meal library, and returns created ids plus any duplicates.',
+    {
+      batch_label: z.string().optional().describe('e.g. "2026-07-24 weekly"'),
+      items: z.array(z.object({
+        kind: z.enum(['meal_idea', 'place']),
+        name: z.string(),
+        summary: z.string().describe('The curated one-liner: why this pick, for us'),
+        cuisine: z.string().optional().describe('lowercase free text, e.g. "northern thai"'),
+        source_url: z.string().optional(),
+        tags: z.array(z.string()).optional(),
+        address: z.string().optional().describe('place only'),
+        area: z.string().optional().describe('place only — neighborhood'),
+        fulfillment: z.enum(['dine_in', 'takeout', 'both']).optional().describe('place only'),
+        price_level: z.number().int().min(1).max(4).optional().describe('place only'),
+        maps_url: z.string().optional().describe('place only'),
+      })).min(1).max(12),
+    },
+    async ({ batch_label, items }) => ok(await call('POST', '/api/v1/agent/discoveries', { batch_label, items })));
+
+  server.tool('list_discoveries',
+    'List the discovery inbox — web-found meal ideas and places to try — filterable by kind, status, batch, or text query. Use to check what is pending before adding more, or to find a discovery to update.',
+    {
+      kind: z.enum(['meal_idea', 'place']).optional(),
+      status: z.enum(['to_try', 'tried', 'promoted', 'skipped']).optional(),
+      batch_id: z.string().optional(),
+      query: z.string().optional().describe('matches name/cuisine/area'),
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    async (args) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(args)) if (v != null) qs.set(k, String(v));
+      return ok(await call('GET', `/api/v1/agent/discoveries${qs.toString() ? '?' + qs : ''}`));
+    });
+
+  server.tool('update_discovery',
+    "Update a discovery's outcome: mark it tried or skipped, add a rating or note, or promote a meal idea into the meal library once it's a keeper.",
+    {
+      id: z.number().int(),
+      status: z.enum(['to_try', 'tried', 'promoted', 'skipped']).optional(),
+      rating: z.number().int().min(1).max(5).optional(),
+      outcome_note: z.string().optional(),
+      promote: z.boolean().optional().describe('meal ideas only — creates a library meal and links it'),
+    },
+    async ({ id, ...rest }) => ok(await call('PATCH', `/api/v1/agent/discoveries/${id}`, rest)));
+
   server.tool('generate_meal_image',
     'Generate a dish image for a meal via the configured ComfyUI server and save it as a meal photo. mode "txt2img" generates from the prompt; "img2img" transforms an existing photo. Can be slow.',
     {
@@ -193,6 +240,6 @@ function registerTools(server, call) {
     });
 }
 
-const TOOL_COUNT = 10;
+const TOOL_COUNT = 13;
 
 module.exports = { registerTools, TOOL_COUNT };

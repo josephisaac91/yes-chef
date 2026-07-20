@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.14.0] — 2026-07-20
+
+### Added — Discovery inbox (web-curated meal ideas & places)
+
+- New staging area for web-curated candidates, **separate from the meal
+  library** so untried finds don't pollute the scorer's cadence signals.
+  Two kinds: `meal_idea` and `place` (address/area/fulfillment/price/maps).
+  Statuses: `to_try → tried | promoted | skipped`, with rating + outcome note;
+  every save creates a batch (distinct from suggestion batches by design).
+- Endpoints: `POST /api/v1/agent/discoveries` (validates per-kind fields,
+  **dedupes** case/whitespace-insensitively against non-skipped discoveries
+  and — for meal ideas — the library; duplicates reported, not written; cap 12
+  per call), `GET /api/v1/agent/discoveries` (kind/status/batch/query filters
+  + `total_pending`), `PATCH /api/v1/agent/discoveries/:id` (outcomes;
+  `tried` stamps `tried_at`; `promote: true` creates a library meal via the
+  create_meal path with the cuisine + `web-find` tags and the source URL in
+  notes, links `promoted_meal_id` — promoting a `place` is a clear error).
+- Three new MCP tools on both transports: `save_discoveries`,
+  `list_discoveries`, `update_discovery` (13 tools total). Curation itself
+  (web search, scheduling) lives in an external Claude skill — the server is
+  the system of record. No scorer changes; promoted meals enter it organically.
+
+---
+
 ## [0.13.0] — 2026-07-03
 
 ### Added — Algorithm & statistics visualizations (hand-rolled SVG, no deps)

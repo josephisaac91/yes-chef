@@ -25,6 +25,9 @@ the same endpoints as tools.
 | `log_meal` | Log (eaten) or plan a meal — resolves by name or id; optional slot |
 | `push_note` | Push a reminder banner to the web UI |
 | `generate_meal_image` | Generate a dish image via ComfyUI (txt2img or img2img) |
+| `save_discoveries` | Save a batch of web-curated finds (meal ideas / places); dedupes |
+| `list_discoveries` | Browse the discovery inbox (filter by kind/status/batch/query) |
+| `update_discovery` | Mark tried/skipped, rate, or promote a meal idea into the library |
 
 ## Two ways to connect
 

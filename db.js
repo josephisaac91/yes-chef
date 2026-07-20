@@ -138,6 +138,39 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_suggestion_log_batch ON suggestion_log(batch_id);
   CREATE INDEX IF NOT EXISTS idx_suggestion_log_meal  ON suggestion_log(meal_id, outcome);
+
+  -- Discovery inbox: web-curated candidates (meal ideas / places) staged
+  -- OUTSIDE the meal library so untried finds don't pollute the scorer's
+  -- cadence signals. meal_ideas graduate into the library only via an
+  -- explicit promote. Distinct from suggestion_log batches by design.
+  CREATE TABLE IF NOT EXISTS discovery_batches (
+    id         TEXT PRIMARY KEY,                    -- uuid
+    label      TEXT NOT NULL DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS discoveries (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id         TEXT    NOT NULL REFERENCES discovery_batches(id) ON DELETE CASCADE,
+    kind             TEXT    NOT NULL,              -- meal_idea | place
+    name             TEXT    NOT NULL,
+    cuisine          TEXT    DEFAULT '',
+    summary          TEXT    NOT NULL,
+    source_url       TEXT    DEFAULT '',
+    tags_json        TEXT,                          -- JSON string[]
+    status           TEXT    NOT NULL DEFAULT 'to_try', -- to_try|tried|promoted|skipped
+    rating           INTEGER,
+    outcome_note     TEXT    DEFAULT '',
+    address          TEXT    DEFAULT '',            -- place only
+    area             TEXT    DEFAULT '',            -- place only
+    fulfillment      TEXT,                          -- place only: dine_in|takeout|both
+    price_level      INTEGER,                       -- place only: 1-4
+    maps_url         TEXT    DEFAULT '',            -- place only
+    promoted_meal_id INTEGER,                       -- meal_idea only
+    created_at       TEXT    DEFAULT (datetime('now')),
+    updated_at       TEXT    DEFAULT (datetime('now')),
+    tried_at         TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_discoveries_kind_status ON discoveries(kind, status);
 `);
 
 // One-off migrations for columns added after the original schema. better-sqlite3
